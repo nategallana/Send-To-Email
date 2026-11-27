@@ -41,10 +41,7 @@ public sealed class SettingsService
                 return new AppSettings();
             }
 
-            if (string.IsNullOrWhiteSpace(loaded.WatchFolderPath))
-            {
-                loaded.WatchFolderPath = @"C:\Restrnt\ImageInv";
-            }
+            loaded.WatchFolderPath = loaded.WatchFolderPath?.Trim() ?? string.Empty;
 
             if (string.IsNullOrWhiteSpace(loaded.SentReceiptsFolderPath))
             {

@@ -62,6 +62,8 @@ public sealed class SendReceiptTests : IDisposable
 
         string settingsFile = Path.Combine(_tempRoot, "settings.json");
         var service = new SettingsService(settingsFile);
+        Assert.Equal(string.Empty, service.Load().WatchFolderPath);
+
         var original = new AppSettings
         {
             WatchFolderPath = @"C:\Restrnt\Zreports",

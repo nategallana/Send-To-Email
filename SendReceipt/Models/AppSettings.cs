@@ -7,7 +7,7 @@ namespace SendReceipt.Models;
 /// </summary>
 public sealed class AppSettings
 {
-    public string WatchFolderPath { get; set; } = @"C:\Restrnt\ImageInv";
+    public string WatchFolderPath { get; set; } = string.Empty;
     public string SentReceiptsFolderPath { get; set; } = AppPaths.GetDefaultSentReceiptsFolder();
     public bool AutoPopupOnNewReceipt { get; set; } = false;
     public bool EnableGlobalHotkey { get; set; } = true;

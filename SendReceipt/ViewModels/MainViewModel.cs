@@ -46,7 +46,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private EmailDispatchRecord? _selectedDispatchRecord;
 
     // Settings editor fields
-    private string _settingsWatchFolder = @"C:\Restrnt\ImageInv";
+    private string _settingsWatchFolder = string.Empty;
     private string _settingsSentReceiptsFolder = string.Empty;
     private bool _settingsAutoPopup;
     private bool _settingsEnableHotkey = true;
@@ -476,6 +476,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _retryWorker.Start();
 
         SelectedReceipt = FilteredReceipts.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(_settings.WatchFolderPath))
+        {
+            StatusMessage = "Watch folder is not configured yet. Open '3. Settings' to select a receipt folder.";
+        }
     }
 
     public async Task ActivateLatestForOperatorAsync()
@@ -562,7 +566,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         var updated = new AppSettings
         {
-            WatchFolderPath = string.IsNullOrWhiteSpace(SettingsWatchFolder) ? @"C:\Restrnt\ImageInv" : SettingsWatchFolder.Trim(),
+            WatchFolderPath = SettingsWatchFolder?.Trim() ?? string.Empty,
             SentReceiptsFolderPath = string.IsNullOrWhiteSpace(SettingsSentReceiptsFolder)
                 ? AppPaths.GetDefaultSentReceiptsFolder()
                 : SettingsSentReceiptsFolder.Trim(),
