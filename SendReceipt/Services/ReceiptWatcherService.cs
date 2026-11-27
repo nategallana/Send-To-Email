@@ -41,7 +41,7 @@ public sealed class ReceiptWatcherService : IDisposable
         {
             // 1. Scan direct JPEG receipts (wBox 10.6+ ImageInv / Zreports)
             var jpgFiles = Directory.EnumerateFiles(watchFolder, "*.*", SearchOption.AllDirectories)
-                .Where(path => !IsInsideExcludedSubfolder(path) &&
+                .Where(path => !IsInsideExcludedSubfolder(watchFolder, path) &&
                                ReceiptFilenameParser.IsSupportedReceiptImagePath(path, excludedArchiveFolder))
                 .Select(path => new FileInfo(path))
                 .Where(fi => fi.Exists && fi.Length > 0);
@@ -55,7 +55,7 @@ public sealed class ReceiptWatcherService : IDisposable
             //    Separates pure Z-Readings/EODs into <WatchFolder>\Z-READINGS & EOD,
             //    leaves customer EJournal .txt files in place, and extracts individual OR# receipts.
             var eJournalFiles = Directory.EnumerateFiles(watchFolder, "EJournal*.txt", SearchOption.AllDirectories)
-                .Where(path => !IsInsideExcludedSubfolder(path) &&
+                .Where(path => !IsInsideExcludedSubfolder(watchFolder, path) &&
                                EJournalReceiptService.IsCandidateEJournalTextFile(path, excludedArchiveFolder))
                 .ToList();
 
@@ -154,7 +154,7 @@ public sealed class ReceiptWatcherService : IDisposable
 
     private void ScheduleProcessFile(string fullPath)
     {
-        if (_disposed || IsInsideExcludedSubfolder(fullPath))
+        if (_disposed || IsInsideExcludedSubfolder(_currentWatchFolder, fullPath))
         {
             return;
         }
@@ -212,11 +212,17 @@ public sealed class ReceiptWatcherService : IDisposable
         });
     }
 
-    private static bool IsInsideExcludedSubfolder(string path)
+    private static bool IsInsideExcludedSubfolder(string watchFolder, string path)
     {
-        string[] segments = path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
-        foreach (string seg in segments)
+        string relative = string.IsNullOrWhiteSpace(watchFolder)
+            ? path
+            : Path.GetRelativePath(watchFolder, path);
+
+        string[] segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        // Only check subfolder segments (all segments except the filename itself)
+        for (int i = 0; i < segments.Length - 1; i++)
         {
+            string seg = segments[i];
             if (seg.Equals(EJournalReceiptService.ZReadingsFolderName, StringComparison.OrdinalIgnoreCase) ||
                 seg.Equals(AppPaths.SentReceiptsFolderName, StringComparison.OrdinalIgnoreCase) ||
                 seg.Equals("Temp", StringComparison.OrdinalIgnoreCase))
