@@ -26,4 +26,9 @@
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
   </ItemGroup>
 
+  <!-- Automatically stop any tray-minimized SendReceipt.exe instance before Visual Studio builds -->
+  <Target Name="StopRunningTrayInstance" BeforeTargets="BeforeBuild">
+    <Exec Command="taskkill /F /IM SendReceipt.exe &gt;nul 2&gt;&amp;1 || exit /b 0" IgnoreExitCode="true" />
+  </Target>
+
 </Project>
