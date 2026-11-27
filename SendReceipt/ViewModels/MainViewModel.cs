@@ -70,6 +70,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public event EventHandler? RequestShowWindow;
     public event EventHandler? RequestHideToTray;
     public event EventHandler<(string Title, string Message, bool IsError)>? BalloonNotificationRequested;
+    public event EventHandler<string>? SavedPasswordLoaded;
 
     public MainViewModel(
         SettingsService settingsService,
@@ -397,8 +398,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public string SavedPasswordStatusText => HasSavedPassword
-        ? "Saved locally (Windows DPAPI encrypted). Leave blank to keep existing password."
+        ? "Password saved locally (Windows DPAPI encrypted)."
         : "Not configured yet. Enter your SMTP password or App Password.";
+
+    public string GetDecryptedSmtpPassword() => CredentialProtector.Unprotect(_settings.EncryptedSmtpPassword);
 
     public string HotkeyRegistrationStatus
     {
@@ -871,6 +874,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SettingsTestRecipient = s.SenderEmail;
         HasSavedPassword = !string.IsNullOrEmpty(s.EncryptedSmtpPassword);
         SmtpPresetHint = SmtpEmailService.GetPresetDefaults(s.SmtpProviderPreset).Hint;
+        SavedPasswordLoaded?.Invoke(this, GetDecryptedSmtpPassword());
     }
 
     private void ApplyGlobalHotkey()

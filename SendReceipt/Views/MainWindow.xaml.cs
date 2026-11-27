@@ -24,6 +24,15 @@ public partial class MainWindow : Window
         _viewModel.FocusEmailInputRequested += (_, _) => FocusCustomerEmailInput();
         _viewModel.RequestShowWindow += (_, _) => OpenFromTray();
         _viewModel.RequestHideToTray += (_, _) => HideToTray();
+        _viewModel.SavedPasswordLoaded += (_, pwd) => SmtpPasswordBox.Password = pwd ?? string.Empty;
+        Loaded += (_, _) =>
+        {
+            string savedPwd = _viewModel.GetDecryptedSmtpPassword();
+            if (!string.IsNullOrEmpty(savedPwd) && string.IsNullOrEmpty(SmtpPasswordBox.Password))
+            {
+                SmtpPasswordBox.Password = savedPwd;
+            }
+        };
         _viewModel.BalloonNotificationRequested += (_, info) =>
         {
             TrayIcon.ShowBalloonTip(
@@ -231,10 +240,6 @@ public partial class MainWindow : Window
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
     {
         _viewModel.SaveSettings(SmtpPasswordBox.Password);
-        if (!string.IsNullOrEmpty(SmtpPasswordBox.Password))
-        {
-            SmtpPasswordBox.Clear();
-        }
     }
 
     private async void SendTestEmail_Click(object sender, RoutedEventArgs e)
