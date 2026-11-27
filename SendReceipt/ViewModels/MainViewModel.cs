@@ -729,12 +729,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             await _ledger.UpsertReceiptAsync(diskItem);
         }
 
-        IReadOnlyList<ReceiptImageItem> merged = await _ledger.GetRecentReceiptsAsync(150);
+        var activePaths = new HashSet<string>(
+            diskItems.Select(d => d.FilePath),
+            StringComparer.OrdinalIgnoreCase);
+
+        IReadOnlyList<ReceiptImageItem> merged = await _ledger.GetRecentReceiptsAsync(250);
+        var activeReceipts = merged
+            .Where(item => activePaths.Contains(item.FilePath) && File.Exists(item.FilePath))
+            .OrderByDescending(item => item.CapturedAt)
+            .ThenByDescending(item => item.OrderNo, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         RunOnUi(() =>
         {
             string? selectedPath = SelectedReceipt?.FilePath;
             _allReceipts.Clear();
-            _allReceipts.AddRange(merged.Where(item => File.Exists(item.FilePath)));
+            _allReceipts.AddRange(activeReceipts);
             ApplyReceiptFilter(preserveSelection: true, preferredPath: selectedPath);
         });
     }

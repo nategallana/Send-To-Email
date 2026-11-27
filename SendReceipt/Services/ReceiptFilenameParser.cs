@@ -6,11 +6,11 @@ using SendReceipt.Models;
 namespace SendReceipt.Services;
 
 /// <summary>
-/// Filters and parses wBox ImageInv / Zreports JPEG receipt filenames.
+/// Filters and parses wBox ImageInv / Zreports JPEG receipt filenames (including alphanumeric prefixes like SI0003199217-142250.jpg).
 /// </summary>
 public static partial class ReceiptFilenameParser
 {
-    [GeneratedRegex(@"^(?<order>\d{6,16})-(?<time>\d{6})$", RegexOptions.Compiled)]
+    [GeneratedRegex(@"^(?<order>[A-Za-z]{0,4}\d{4,16})-(?<time>\d{6})$", RegexOptions.Compiled)]
     private static partial Regex OrderAndTimeRegex();
 
     [GeneratedRegex(@"^(?<stamp>\d{14})$", RegexOptions.Compiled)]

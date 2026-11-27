@@ -39,6 +39,11 @@ public sealed class SendReceiptTests : IDisposable
         Assert.Equal("000000000006-160407.jpg", parsed.FileName);
         Assert.Equal(new DateTime(2026, 6, 26, 16, 4, 7), parsed.CapturedAt);
 
+        string siPrefixedPath = @"C:\Restrnt\ImageInv\20261029\SI0003199217-142250.jpg";
+        ReceiptImageItem siParsed = ReceiptFilenameParser.Parse(siPrefixedPath, new DateTime(2026, 10, 29, 0, 0, 0));
+        Assert.Equal("SI0003199217", siParsed.OrderNo);
+        Assert.Equal(new DateTime(2026, 10, 29, 14, 22, 50), siParsed.CapturedAt);
+
         string zreportPath = @"C:\Restrnt\Zreports\20220301091741.jpg";
         ReceiptImageItem zParsed = ReceiptFilenameParser.Parse(zreportPath);
         Assert.Equal("20220301091741", zParsed.OrderNo);
@@ -190,6 +195,72 @@ public sealed class SendReceiptTests : IDisposable
 
         Assert.False(GlobalHotkeyService.TryParseGesture("", out _, out _));
         Assert.False(GlobalHotkeyService.TryParseGesture("InvalidMod+Z", out _, out _));
+    }
+
+    [Fact]
+    public void EJournalReceiptService_SeparatesZReadingsIntoFolder_KeepsCustomerReceiptsInPlace_AndRendersJpegs()
+    {
+        string eJournalDir = Path.Combine(_tempRoot, "EJournalReceipt");
+        string cacheDir = Path.Combine(_tempRoot, "EJournalCache");
+        Directory.CreateDirectory(eJournalDir);
+
+        string dateRangeZFile = Path.Combine(eJournalDir, "EJournal 10012026 - 10312026.txt");
+        File.WriteAllText(dateRangeZFile, "END OF DAY REPORT\nZ Reading\nReset Counter = 0\n");
+
+        string singleDateZFile = Path.Combine(eJournalDir, "EJournal 11222026.txt");
+        File.WriteAllText(singleDateZFile, "COCO FRESH TEA & JUICE\nEND OF DAY REPORT\nZ Reading\n[Checks Summary]\nReset Counter = 0\n");
+
+        string customerEJournalFile = Path.Combine(eJournalDir, "EJournal 06262026.txt");
+        File.WriteAllText(customerEJournalFile, """
+                              (6)                   
+
+                    COCO FRESH TEA & JUICE          
+                      TOBISTRO FOODS INC            
+                 VAT REG TIN 000-000-000-00000      
+
+            OR#: 000006 
+            Cashier: TECHNICAL               Guest:1
+            06/26/2026                   04:04:07 PM
+            ________________________________________
+            1    CoCo Coffee [R]                 100
+            ________________________________________
+               SubTotal                       100.00
+               Amount Due                     100.00
+               CASH                           100.00
+                Thank you! Please come again!
+
+                              (7)                   
+
+                    COCO FRESH TEA & JUICE          
+            OR#: 000007 
+            Cashier: TECHNICAL               Guest:1
+            06/26/2026                   04:04:59 PM
+            ________________________________________
+            1    CoCo Coffee w/ Pearl [R]        110
+               Amount Due                     110.00
+                Thank you! Please come again!
+            """);
+
+        var watcher = new ReceiptWatcherService(new EJournalReceiptService(cacheDir));
+        IReadOnlyList<ReceiptImageItem> items = watcher.ScanExisting(eJournalDir);
+
+        // 1. Z-Reading files moved into "Z-READINGS & EOD"
+        string zFolder = Path.Combine(eJournalDir, EJournalReceiptService.ZReadingsFolderName);
+        Assert.False(File.Exists(dateRangeZFile));
+        Assert.False(File.Exists(singleDateZFile));
+        Assert.True(File.Exists(Path.Combine(zFolder, "EJournal 10012026 - 10312026.txt")));
+        Assert.True(File.Exists(Path.Combine(zFolder, "EJournal 11222026.txt")));
+
+        // 2. Customer receipt EJournal file remained in place and did NOT move
+        Assert.True(File.Exists(customerEJournalFile));
+
+        // 3. Individual OR# receipts extracted and rendered as .jpg images
+        Assert.Equal(2, items.Count);
+        Assert.Equal("000007", items[0].OrderNo);
+        Assert.Equal("000006", items[1].OrderNo);
+        Assert.True(File.Exists(items[0].FilePath));
+        Assert.True(File.Exists(items[1].FilePath));
+        Assert.True(new FileInfo(items[0].FilePath).Length > 1000);
     }
 
     public void Dispose()

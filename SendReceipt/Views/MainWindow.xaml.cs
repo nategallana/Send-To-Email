@@ -232,6 +232,11 @@ public partial class MainWindow : Window
         _viewModel.SettingsWatchFolder = @"C:\Restrnt\ImageInv";
     }
 
+    private void PresetEJournal_Click(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SettingsWatchFolder = @"C:\Restrnt\EJournalReceipt";
+    }
+
     private void PresetZreports_Click(object sender, RoutedEventArgs e)
     {
         _viewModel.SettingsWatchFolder = @"C:\Restrnt\Zreports";

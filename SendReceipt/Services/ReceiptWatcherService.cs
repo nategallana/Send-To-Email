@@ -6,22 +6,30 @@ using SendReceipt.Models;
 namespace SendReceipt.Services;
 
 /// <summary>
-/// Watches wBox ImageInv/Zreports directories for new JPEG receipts while ignoring .SIG files and handling write locks.
+/// Watches wBox ImageInv/Zreports (.jpg) and pre-10.6 EJournalReceipt (EJournal *.txt) directories.
+/// Automatically separates Z-Reading / EOD .txt files into "Z-READINGS &amp; EOD" while keeping customer
+/// EJournal files untouched in place and rendering individual OR# receipts to JPEG.
 /// </summary>
 public sealed class ReceiptWatcherService : IDisposable
 {
     private readonly ConcurrentDictionary<string, byte> _inFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly EJournalReceiptService _eJournalService;
     private FileSystemWatcher? _watcher;
     private string _currentWatchFolder = string.Empty;
     private string? _excludedArchiveFolder;
     private bool _disposed;
+
+    public ReceiptWatcherService(EJournalReceiptService? eJournalService = null)
+    {
+        _eJournalService = eJournalService ?? new EJournalReceiptService();
+    }
 
     public event EventHandler<ReceiptImageItem>? ReceiptCaptured;
     public event EventHandler<string>? WatchFolderStatusChanged;
 
     public string CurrentWatchFolder => _currentWatchFolder;
 
-    public IReadOnlyList<ReceiptImageItem> ScanExisting(string watchFolder, string? excludedArchiveFolder = null, int maxDaysBack = 14, int maxFiles = 150)
+    public IReadOnlyList<ReceiptImageItem> ScanExisting(string watchFolder, string? excludedArchiveFolder = null, int maxFiles = 200)
     {
         var results = new List<ReceiptImageItem>();
         if (string.IsNullOrWhiteSpace(watchFolder) || !Directory.Exists(watchFolder))
@@ -29,20 +37,32 @@ public sealed class ReceiptWatcherService : IDisposable
             return results;
         }
 
-        DateTime cutoff = DateTime.Today.AddDays(-Math.Max(1, maxDaysBack));
-
         try
         {
-            var candidates = Directory.EnumerateFiles(watchFolder, "*.*", SearchOption.AllDirectories)
-                .Where(path => ReceiptFilenameParser.IsSupportedReceiptImagePath(path, excludedArchiveFolder))
+            // 1. Scan direct JPEG receipts (wBox 10.6+ ImageInv / Zreports)
+            var jpgFiles = Directory.EnumerateFiles(watchFolder, "*.*", SearchOption.AllDirectories)
+                .Where(path => !IsInsideExcludedSubfolder(path) &&
+                               ReceiptFilenameParser.IsSupportedReceiptImagePath(path, excludedArchiveFolder))
                 .Select(path => new FileInfo(path))
-                .Where(fi => fi.Exists && fi.Length > 0 && fi.LastWriteTime >= cutoff)
-                .OrderByDescending(fi => fi.LastWriteTime)
-                .Take(maxFiles);
+                .Where(fi => fi.Exists && fi.Length > 0);
 
-            foreach (FileInfo fi in candidates)
+            foreach (FileInfo fi in jpgFiles)
             {
                 results.Add(ReceiptFilenameParser.Parse(fi.FullName, fi.LastWriteTime));
+            }
+
+            // 2. Scan EJournal *.txt files (wBox < 10.6 EJournalReceipt):
+            //    Separates pure Z-Readings/EODs into <WatchFolder>\Z-READINGS & EOD,
+            //    leaves customer EJournal .txt files in place, and extracts individual OR# receipts.
+            var eJournalFiles = Directory.EnumerateFiles(watchFolder, "EJournal*.txt", SearchOption.AllDirectories)
+                .Where(path => !IsInsideExcludedSubfolder(path) &&
+                               EJournalReceiptService.IsCandidateEJournalTextFile(path, excludedArchiveFolder))
+                .ToList();
+
+            foreach (string txtPath in eJournalFiles)
+            {
+                IReadOnlyList<ReceiptImageItem> extracted = _eJournalService.ProcessEJournalFile(txtPath);
+                results.AddRange(extracted);
             }
         }
         catch (Exception ex)
@@ -50,7 +70,11 @@ public sealed class ReceiptWatcherService : IDisposable
             Log.Warning(ex, "Error scanning watch folder {WatchFolder}", watchFolder);
         }
 
-        return results;
+        return results
+            .OrderByDescending(r => r.CapturedAt)
+            .ThenByDescending(r => r.OrderNo, StringComparer.OrdinalIgnoreCase)
+            .Take(maxFiles)
+            .ToList();
     }
 
     public void StartWatching(string watchFolder, string? excludedArchiveFolder = null)
@@ -130,7 +154,15 @@ public sealed class ReceiptWatcherService : IDisposable
 
     private void ScheduleProcessFile(string fullPath)
     {
-        if (_disposed || !ReceiptFilenameParser.IsSupportedReceiptImagePath(fullPath, _excludedArchiveFolder))
+        if (_disposed || IsInsideExcludedSubfolder(fullPath))
+        {
+            return;
+        }
+
+        bool isJpg = ReceiptFilenameParser.IsSupportedReceiptImagePath(fullPath, _excludedArchiveFolder);
+        bool isEJournal = !isJpg && EJournalReceiptService.IsCandidateEJournalTextFile(fullPath, _excludedArchiveFolder);
+
+        if (!isJpg && !isEJournal)
         {
             return;
         }
@@ -150,9 +182,24 @@ public sealed class ReceiptWatcherService : IDisposable
                     return;
                 }
 
-                var fi = new FileInfo(fullPath);
-                var item = ReceiptFilenameParser.Parse(fullPath, fi.LastWriteTime);
-                ReceiptCaptured?.Invoke(this, item);
+                if (isJpg)
+                {
+                    var fi = new FileInfo(fullPath);
+                    var item = ReceiptFilenameParser.Parse(fullPath, fi.LastWriteTime);
+                    ReceiptCaptured?.Invoke(this, item);
+                }
+                else if (isEJournal)
+                {
+                    IReadOnlyList<ReceiptImageItem> extracted = _eJournalService.ProcessEJournalFile(fullPath);
+                    ReceiptImageItem? newest = extracted
+                        .OrderByDescending(r => r.CapturedAt)
+                        .FirstOrDefault();
+
+                    if (newest is not null)
+                    {
+                        ReceiptCaptured?.Invoke(this, newest);
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -165,9 +212,24 @@ public sealed class ReceiptWatcherService : IDisposable
         });
     }
 
+    private static bool IsInsideExcludedSubfolder(string path)
+    {
+        string[] segments = path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        foreach (string seg in segments)
+        {
+            if (seg.Equals(EJournalReceiptService.ZReadingsFolderName, StringComparison.OrdinalIgnoreCase) ||
+                seg.Equals(AppPaths.SentReceiptsFolderName, StringComparison.OrdinalIgnoreCase) ||
+                seg.Equals("Temp", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static async Task<bool> WaitForFileReadyAsync(string path)
     {
-        // Initial short settle delay so wDesktop.exe finishes writing and creating .SIG.
         await Task.Delay(350);
 
         for (int attempt = 0; attempt < 12; attempt++)
@@ -182,7 +244,7 @@ public sealed class ReceiptWatcherService : IDisposable
                 var fi = new FileInfo(path);
                 if (fi.Length > 0)
                 {
-                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                     if (stream.Length > 0)
                     {
                         return true;
@@ -191,7 +253,6 @@ public sealed class ReceiptWatcherService : IDisposable
             }
             catch (IOException)
             {
-                // File still locked by printer/POS writer.
             }
             catch (UnauthorizedAccessException)
             {

@@ -396,7 +396,7 @@
                             <StackPanel>
                                 <TextBlock Text="Folders &amp; Trigger Options" FontSize="14" FontWeight="Bold" Foreground="#09090B" Margin="0,0,0,10"/>
 
-                                <TextBlock Text="Receipt Watch Folder (wBox JPEG Folder)" Style="{StaticResource SectionLabel}"/>
+                                <TextBlock Text="Receipt Watch Folder (wBox 10.6+ ImageInv / Zreports or &lt;10.6 EJournalReceipt)" Style="{StaticResource SectionLabel}"/>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -406,11 +406,14 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="6"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBox Grid.Column="0" Text="{Binding SettingsWatchFolder, UpdateSourceTrigger=PropertyChanged}"/>
                                     <Button Grid.Column="2" Content="Browse..." Style="{StaticResource SecondaryButton}" Click="BrowseWatchFolder_Click"/>
                                     <Button Grid.Column="4" Content="Use ImageInv" Style="{StaticResource SecondaryButton}" Click="PresetImageInv_Click"/>
-                                    <Button Grid.Column="6" Content="Use Zreports" Style="{StaticResource SecondaryButton}" Click="PresetZreports_Click"/>
+                                    <Button Grid.Column="6" Content="Use EJournalReceipt" Style="{StaticResource SecondaryButton}" Click="PresetEJournal_Click"/>
+                                    <Button Grid.Column="8" Content="Use Zreports" Style="{StaticResource SecondaryButton}" Click="PresetZreports_Click"/>
                                 </Grid>
 
                                 <TextBlock Text="SENT RECEIPTS Archive Folder (Copies sent .jpg files safely)" Style="{StaticResource SectionLabel}"/>
