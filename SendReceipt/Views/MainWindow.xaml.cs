@@ -195,6 +195,22 @@ public partial class MainWindow : Window
         }
     }
 
+    private void PreviewScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            if (e.Delta > 0)
+            {
+                _viewModel.ZoomInCommand.Execute(null);
+            }
+            else if (e.Delta < 0)
+            {
+                _viewModel.ZoomOutCommand.Execute(null);
+            }
+            e.Handled = true;
+        }
+    }
+
     private void BrowseWatchFolder_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFolderDialog

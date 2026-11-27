@@ -7,7 +7,7 @@ namespace SendReceipt.Services;
 
 /// <summary>
 /// Filters and parses wBox ImageInv / Zreports JPEG receipt filenames (including alphanumeric prefixes like SI0003199217-142250.jpg).
-/// </summary>
+/// </summary> 
 public static partial class ReceiptFilenameParser
 {
     [GeneratedRegex(@"^(?<order>[A-Za-z]{0,4}\d{4,16})-(?<time>\d{6})$", RegexOptions.Compiled)]

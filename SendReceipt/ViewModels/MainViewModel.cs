@@ -29,6 +29,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private AppSettings _settings = new();
     private ReceiptImageItem? _selectedReceipt;
     private ImageSource? _previewImageSource;
+    private int _previewZoomPercent = 100;
     private string _receiptSearchText = string.Empty;
     private string _customerEmailInput = string.Empty;
     private bool _isSuggestionsOpen;
@@ -99,11 +100,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshCommand = new AsyncRelayCommand(RefreshAllAsync);
         HideToTrayCommand = new RelayCommand(() => RequestHideToTray?.Invoke(this, EventArgs.Empty));
         OpenSentReceiptsFolderCommand = new RelayCommand(OpenSentReceiptsFolder);
+        ZoomInCommand = new RelayCommand(() => PreviewZoomPercent = Math.Min(260, PreviewZoomPercent + 20));
+        ZoomOutCommand = new RelayCommand(() => PreviewZoomPercent = Math.Max(40, PreviewZoomPercent - 20));
+        ZoomResetCommand = new RelayCommand(() => PreviewZoomPercent = 100);
         SelectEmailSuggestionCommand = new RelayCommand(param =>
         {
             if (param is string email)
             {
-                CustomerEmailInput = email;
+                _customerEmailInput = email;
+                OnPropertyChanged(nameof(CustomerEmailInput));
                 IsSuggestionsOpen = false;
                 FocusEmailInputRequested?.Invoke(this, EventArgs.Empty);
             }
@@ -134,6 +139,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand RefreshCommand { get; }
     public RelayCommand HideToTrayCommand { get; }
     public RelayCommand OpenSentReceiptsFolderCommand { get; }
+    public RelayCommand ZoomInCommand { get; }
+    public RelayCommand ZoomOutCommand { get; }
+    public RelayCommand ZoomResetCommand { get; }
     public RelayCommand SelectEmailSuggestionCommand { get; }
     public AsyncRelayCommand RetrySelectedCommand { get; }
     public AsyncRelayCommand RetryAllPendingCommand { get; }
@@ -165,6 +173,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _previewImageSource, value);
     }
 
+    public int PreviewZoomPercent
+    {
+        get => _previewZoomPercent;
+        set
+        {
+            int clamped = Math.Clamp(value, 40, 260);
+            if (SetProperty(ref _previewZoomPercent, clamped))
+            {
+                OnPropertyChanged(nameof(PreviewDisplayWidth));
+                OnPropertyChanged(nameof(PreviewZoomLabel));
+            }
+        }
+    }
+
+    public double PreviewDisplayWidth => Math.Round(300.0 * _previewZoomPercent / 100.0);
+    public string PreviewZoomLabel => $"{_previewZoomPercent}%";
+
     public string ReceiptSearchText
     {
         get => _receiptSearchText;
@@ -172,10 +197,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _receiptSearchText, value))
             {
+                OnPropertyChanged(nameof(IsReceiptSearchEmpty));
                 ApplyReceiptFilter(preserveSelection: true);
             }
         }
     }
+
+    public bool IsReceiptSearchEmpty => string.IsNullOrEmpty(_receiptSearchText);
 
     public string CustomerEmailInput
     {
@@ -496,6 +524,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 foreach (string email in matches)
                 {
                     EmailSuggestions.Add(email);
+                }
+
+                string trimmed = (query ?? string.Empty).Trim();
+                if (EmailSuggestions.Count == 0 ||
+                    (EmailSuggestions.Count == 1 && EmailSuggestions[0].Equals(trimmed, StringComparison.OrdinalIgnoreCase)))
+                {
+                    IsSuggestionsOpen = false;
                 }
             });
         }

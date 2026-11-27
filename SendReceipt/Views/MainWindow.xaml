@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:tb="http://www.hardcodet.net/taskbar"
         Title="wBox Send-To-Email — Receipt Mailer"
-        Height="680" Width="1020"
-        MinHeight="540" MinWidth="780"
+        Height="760" Width="1120"
+        MinHeight="560" MinWidth="820"
         WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/SendReceipt;component/Assets/app.ico"
         Background="#F8FAFC"
@@ -180,10 +180,17 @@
 
                             <TextBlock Grid.Row="0" Text="Captured Receipts (.jpg)" FontSize="13.5" FontWeight="Bold" Foreground="#18181B" Margin="0,0,0,8"/>
 
-                            <TextBox Grid.Row="1"
-                                     Text="{Binding ReceiptSearchText, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="Search by Order #, filename, or email"
-                                     Margin="0,0,0,8"/>
+                            <Grid Grid.Row="1" Margin="0,0,0,8">
+                                <TextBox Text="{Binding ReceiptSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Search by Order #, SI#, filename, or customer email"/>
+                                <TextBlock Text="Search Order #, SI#, or Email..."
+                                           IsHitTestVisible="False"
+                                           Foreground="#A1A1AA"
+                                           FontSize="12"
+                                           VerticalAlignment="Center"
+                                           Margin="10,0,0,0"
+                                           Visibility="{Binding IsReceiptSearchEmpty, Converter={StaticResource BoolToVis}}"/>
+                            </Grid>
 
                             <ListBox Grid.Row="2"
                                      ItemsSource="{Binding FilteredReceipts}"
@@ -228,10 +235,11 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <!-- Receipt Header -->
+                            <!-- Receipt Header & Zoom Controls -->
                             <Grid Grid.Row="0" Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
@@ -240,7 +248,19 @@
                                     <TextBlock Text="{Binding SelectedReceipt.FilePath, FallbackValue='Print a receipt in wBox or choose a Watch Folder in Settings.'}"
                                                FontSize="11" Foreground="#71717A" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
-                                <Border Grid.Column="1"
+
+                                <!-- Zoom Controls -->
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,10,0"
+                                            Visibility="{Binding HasSelectedReceipt, Converter={StaticResource BoolToVis}}">
+                                    <Button Content="−" Style="{StaticResource SecondaryButton}" Padding="9,3" FontSize="13"
+                                            ToolTip="Zoom Out (Ctrl + Wheel Down)" Command="{Binding ZoomOutCommand}"/>
+                                    <Button Content="{Binding PreviewZoomLabel}" Style="{StaticResource SecondaryButton}" Padding="10,3" Margin="4,0"
+                                            ToolTip="Reset Zoom to 100%" Command="{Binding ZoomResetCommand}"/>
+                                    <Button Content="+" Style="{StaticResource SecondaryButton}" Padding="9,3" FontSize="13"
+                                            ToolTip="Zoom In (Ctrl + Wheel Up)" Command="{Binding ZoomInCommand}"/>
+                                </StackPanel>
+
+                                <Border Grid.Column="2"
                                         Visibility="{Binding HasSelectedReceipt, Converter={StaticResource BoolToVis}}"
                                         Background="{Binding SelectedReceipt.StatusBadgeBackground}"
                                         CornerRadius="12" Padding="10,4" VerticalAlignment="Center">
@@ -249,13 +269,16 @@
                                 </Border>
                             </Grid>
 
-                            <!-- JPEG Preview -->
+                            <!-- JPEG Preview + In-Window Email Autocomplete Overlay -->
                             <Border Grid.Row="1" Background="#F4F4F5" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="6" Padding="8">
                                 <Grid>
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                                    <ScrollViewer x:Name="PreviewScrollViewer"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Auto"
+                                                  PreviewMouseWheel="PreviewScrollViewer_PreviewMouseWheel">
                                         <Image Source="{Binding PreviewImageSource}"
                                                Stretch="Uniform"
-                                               MaxWidth="560"
+                                               Width="{Binding PreviewDisplayWidth}"
                                                HorizontalAlignment="Center"
                                                VerticalAlignment="Top"
                                                RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -264,6 +287,39 @@
                                                Visibility="{Binding HasNoSelectedReceipt, Converter={StaticResource BoolToVis}}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                Foreground="#71717A" FontSize="13"/>
+
+                                    <!-- Anchored Email Autocomplete List (sits cleanly above email input without covering it) -->
+                                    <Border Background="#FFFFFF"
+                                            BorderBrush="#CBD5E1"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            VerticalAlignment="Bottom"
+                                            HorizontalAlignment="Left"
+                                            Margin="4,0,0,2"
+                                            Width="{Binding ActualWidth, ElementName=CustomerEmailTextBox}"
+                                            MaxHeight="170"
+                                            Panel.ZIndex="50"
+                                            Visibility="{Binding IsSuggestionsOpen, Converter={StaticResource BoolToVis}}">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*"/>
+                                            </Grid.RowDefinitions>
+                                            <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E4E4E7" BorderThickness="0,0,0,1" Padding="8,4" CornerRadius="6,6,0,0">
+                                                <TextBlock Text="Recent Customer Emails (Click to select)" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B"/>
+                                            </Border>
+                                            <ListBox Grid.Row="1"
+                                                     ItemsSource="{Binding EmailSuggestions}"
+                                                     BorderThickness="0"
+                                                     PreviewMouseLeftButtonUp="EmailSuggestionList_MouseUp">
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding}" Padding="8,5" FontSize="12.5" Foreground="#18181B"/>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                        </Grid>
+                                    </Border>
                                 </Grid>
                             </Border>
 
@@ -281,34 +337,14 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
 
-                                        <Grid Grid.Column="0">
-                                            <TextBox x:Name="CustomerEmailTextBox"
-                                                     FontSize="14"
-                                                     Padding="10,8"
-                                                     Text="{Binding CustomerEmailInput, UpdateSourceTrigger=PropertyChanged}"
-                                                     GotFocus="CustomerEmailTextBox_GotFocus"
-                                                     LostFocus="CustomerEmailTextBox_LostFocus"
-                                                     KeyDown="CustomerEmailTextBox_KeyDown"/>
-
-                                            <Popup PlacementTarget="{Binding ElementName=CustomerEmailTextBox}"
-                                                   Placement="Top"
-                                                   IsOpen="{Binding IsSuggestionsOpen}"
-                                                   StaysOpen="True"
-                                                   AllowsTransparency="True">
-                                                <Border Background="#FFFFFF" BorderBrush="#D4D4D8" BorderThickness="1" CornerRadius="6"
-                                                        Width="{Binding ActualWidth, ElementName=CustomerEmailTextBox}" MaxHeight="180">
-                                                    <ListBox ItemsSource="{Binding EmailSuggestions}"
-                                                             BorderThickness="0"
-                                                             PreviewMouseLeftButtonUp="EmailSuggestionList_MouseUp">
-                                                        <ListBox.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <TextBlock Text="{Binding}" Padding="8,5" FontSize="12.5" Foreground="#18181B"/>
-                                                            </DataTemplate>
-                                                        </ListBox.ItemTemplate>
-                                                    </ListBox>
-                                                </Border>
-                                            </Popup>
-                                        </Grid>
+                                        <TextBox Grid.Column="0"
+                                                 x:Name="CustomerEmailTextBox"
+                                                 FontSize="14"
+                                                 Padding="10,8"
+                                                 Text="{Binding CustomerEmailInput, UpdateSourceTrigger=PropertyChanged}"
+                                                 GotFocus="CustomerEmailTextBox_GotFocus"
+                                                 LostFocus="CustomerEmailTextBox_LostFocus"
+                                                 KeyDown="CustomerEmailTextBox_KeyDown"/>
 
                                         <Button Grid.Column="2"
                                                 Content="Send Receipt (Enter)"
