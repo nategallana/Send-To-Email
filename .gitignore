@@ -1,0 +1,17 @@
+## Build & Publish Outputs
+[Bb]in/
+[Oo]bj/
+dist/
+publish/
+
+## Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+## Keep SENT RECEIPTS folder in repo without committing customer receipt JPEGs
+SENT RECEIPTS/*
+!SENT RECEIPTS/.gitkeep
