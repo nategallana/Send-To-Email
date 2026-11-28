@@ -125,8 +125,7 @@ public sealed class SendReceiptTests : IDisposable
             CapturedAt = new DateTime(2026, 6, 26, 15, 39, 30)
         };
 
-        await ledger.UpsertReceiptAsync(originalReceipt);
-        await ledger.UpsertReceiptAsync(reprintReceipt);
+        await ledger.UpsertReceiptsBatchAsync([originalReceipt, reprintReceipt]);
 
         // First claim for OrderNo 000000000001 succeeds; reprint for same OrderNo is suppressed.
         Assert.True(await ledger.TryClaimAutoPromptAsync(originalReceipt.FilePath, originalReceipt.OrderNo));

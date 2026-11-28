@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -20,6 +21,9 @@ public sealed partial class EJournalReceiptService
 {
     public const string ZReadingsFolderName = "Z-READINGS & EOD";
 
+    private static readonly ImageCodecInfo? JpegCodec = ImageCodecInfo.GetImageEncoders()
+        .FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+
     private static readonly string[] ReceiptDateTimeFormats =
     [
         "MM/dd/yyyy hh:mm:ss tt",
@@ -31,6 +35,12 @@ public sealed partial class EJournalReceiptService
     ];
 
     private readonly string _cacheRootDirectory;
+    private readonly ConcurrentDictionary<string, CachedEJournalFile> _processedFilesCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed record CachedEJournalFile(
+        DateTime LastWriteTimeUtc,
+        long Length,
+        IReadOnlyList<ReceiptImageItem> Items);
 
     [GeneratedRegex(@"^EJournal\s+\d{8}\s*-\s*\d{8}\.txt$", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex DateRangeFileNameRegex();
@@ -114,13 +124,19 @@ public sealed partial class EJournalReceiptService
     public IReadOnlyList<ReceiptImageItem> ProcessEJournalFile(string txtFilePath)
     {
         var extractedItems = new List<ReceiptImageItem>();
-        if (!File.Exists(txtFilePath) || !IsCandidateEJournalTextFile(txtFilePath))
+        if (!IsCandidateEJournalTextFile(txtFilePath))
         {
             return extractedItems;
         }
 
-        string fileName = Path.GetFileName(txtFilePath);
-        string parentDir = Path.GetDirectoryName(txtFilePath) ?? AppPaths.GetExecutableDirectory();
+        var fi = new FileInfo(txtFilePath);
+        if (!fi.Exists)
+        {
+            return extractedItems;
+        }
+
+        string fileName = fi.Name;
+        string parentDir = fi.DirectoryName ?? AppPaths.GetExecutableDirectory();
         string zReadingsDir = Path.Combine(parentDir, ZReadingsFolderName);
 
         // 1. Date-range files (e.g. "EJournal 09162026 - 10152026.txt") are always Z-Reading / EOD exports.
@@ -128,6 +144,16 @@ public sealed partial class EJournalReceiptService
         {
             MoveFileToZReadingsFolder(txtFilePath, zReadingsDir);
             return extractedItems;
+        }
+
+        // Fast path: reuse parsed items if the EJournal .txt file has not changed and its cached JPEGs exist.
+        if (_processedFilesCache.TryGetValue(fi.FullName, out CachedEJournalFile? cached) &&
+            cached.LastWriteTimeUtc == fi.LastWriteTimeUtc &&
+            cached.Length == fi.Length &&
+            cached.Items.Count > 0 &&
+            cached.Items.All(item => File.Exists(item.FilePath)))
+        {
+            return cached.Items;
         }
 
         string content;
@@ -148,7 +174,7 @@ public sealed partial class EJournalReceiptService
             return extractedItems;
         }
 
-        DateTime fallbackFileDate = TryParseFileDate(fileName) ?? File.GetLastWriteTime(txtFilePath).Date;
+        DateTime fallbackFileDate = TryParseFileDate(fileName) ?? fi.LastWriteTime.Date;
         IReadOnlyList<EJournalCustomerBlock> customerBlocks = ExtractCustomerBlocks(content, fallbackFileDate);
 
         // 2. If the file has zero customer OR# receipts and contains Z-Reading / EOD markers, move it to Z-READINGS & EOD.
@@ -176,7 +202,8 @@ public sealed partial class EJournalReceiptService
                 Directory.CreateDirectory(targetDir);
                 string jpgPath = Path.Combine(targetDir, jpgFileName);
 
-                if (!File.Exists(jpgPath) || new FileInfo(jpgPath).Length == 0)
+                var jpgInfo = new FileInfo(jpgPath);
+                if (!jpgInfo.Exists || jpgInfo.Length == 0)
                 {
                     RenderReceiptTextToJpeg(block.Lines, jpgPath);
                 }
@@ -194,6 +221,11 @@ public sealed partial class EJournalReceiptService
             {
                 Log.Warning(ex, "Failed rendering EJournal receipt OR# {OrderNo} from {File}", block.OrderNo, txtFilePath);
             }
+        }
+
+        if (extractedItems.Count > 0)
+        {
+            _processedFilesCache[fi.FullName] = new CachedEJournalFile(fi.LastWriteTimeUtc, fi.Length, extractedItems);
         }
 
         return extractedItems;
@@ -375,14 +407,11 @@ public sealed partial class EJournalReceiptService
             Directory.CreateDirectory(dir);
         }
 
-        ImageCodecInfo? jpegCodec = ImageCodecInfo.GetImageEncoders()
-            .FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
-
-        if (jpegCodec is not null)
+        if (JpegCodec is not null)
         {
             using var encoderParams = new EncoderParameters(1);
             encoderParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
-            bitmap.Save(outputJpegPath, jpegCodec, encoderParams);
+            bitmap.Save(outputJpegPath, JpegCodec, encoderParams);
         }
         else
         {

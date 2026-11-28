@@ -39,25 +39,92 @@ public sealed class ReceiptWatcherService : IDisposable
 
         try
         {
-            // 1. Scan direct JPEG receipts (wBox 10.6+ ImageInv / Zreports)
-            var jpgFiles = Directory.EnumerateFiles(watchFolder, "*.*", SearchOption.AllDirectories)
-                .Where(path => !IsInsideExcludedSubfolder(watchFolder, path) &&
-                               ReceiptFilenameParser.IsSupportedReceiptImagePath(path, excludedArchiveFolder))
-                .Select(path => new FileInfo(path))
-                .Where(fi => fi.Exists && fi.Length > 0);
-
-            foreach (FileInfo fi in jpgFiles)
+            string? normalizedExcludedPrefix = null;
+            if (!string.IsNullOrWhiteSpace(excludedArchiveFolder))
             {
-                results.Add(ReceiptFilenameParser.Parse(fi.FullName, fi.LastWriteTime));
+                try
+                {
+                    normalizedExcludedPrefix = Path.GetFullPath(excludedArchiveFolder)
+                        .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        + Path.DirectorySeparatorChar;
+                }
+                catch
+                {
+                }
             }
 
-            // 2. Scan EJournal *.txt files (wBox < 10.6 EJournalReceipt):
-            //    Separates pure Z-Readings/EODs into <WatchFolder>\Z-READINGS & EOD,
-            //    leaves customer EJournal .txt files in place, and extracts individual OR# receipts.
-            var eJournalFiles = Directory.EnumerateFiles(watchFolder, "EJournal*.txt", SearchOption.AllDirectories)
-                .Where(path => !IsInsideExcludedSubfolder(watchFolder, path) &&
-                               EJournalReceiptService.IsCandidateEJournalTextFile(path, excludedArchiveFolder))
-                .ToList();
+            var eJournalFiles = new List<string>();
+            var pendingDirs = new Stack<DirectoryInfo>();
+            pendingDirs.Push(new DirectoryInfo(watchFolder));
+
+            // Single-pass directory traversal that prunes excluded subdirectories up-front
+            // and reuses WIN32_FIND_DATA metadata via DirectoryInfo.EnumerateFiles.
+            while (pendingDirs.Count > 0)
+            {
+                DirectoryInfo currentDir = pendingDirs.Pop();
+
+                IEnumerable<DirectoryInfo> subDirs;
+                try
+                {
+                    subDirs = currentDir.EnumerateDirectories();
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (DirectoryInfo subDir in subDirs)
+                {
+                    if (IsExcludedDirectoryName(subDir.Name))
+                    {
+                        continue;
+                    }
+
+                    if (normalizedExcludedPrefix is not null)
+                    {
+                        string subDirWithSlash = subDir.FullName.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                            + Path.DirectorySeparatorChar;
+                        if (subDirWithSlash.StartsWith(normalizedExcludedPrefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+                    }
+
+                    pendingDirs.Push(subDir);
+                }
+
+                IEnumerable<FileInfo> files;
+                try
+                {
+                    files = currentDir.EnumerateFiles();
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (FileInfo fi in files)
+                {
+                    string fullPath = fi.FullName;
+                    if (normalizedExcludedPrefix is not null &&
+                        fullPath.StartsWith(normalizedExcludedPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (ReceiptFilenameParser.IsSupportedReceiptImagePath(fullPath))
+                    {
+                        if (fi.Length > 0)
+                        {
+                            results.Add(ReceiptFilenameParser.Parse(fullPath, fi.LastWriteTime));
+                        }
+                    }
+                    else if (EJournalReceiptService.IsCandidateEJournalTextFile(fullPath))
+                    {
+                        eJournalFiles.Add(fullPath);
+                    }
+                }
+            }
 
             foreach (string txtPath in eJournalFiles)
             {
@@ -212,6 +279,13 @@ public sealed class ReceiptWatcherService : IDisposable
         });
     }
 
+    private static bool IsExcludedDirectoryName(string folderName)
+    {
+        return folderName.Equals(EJournalReceiptService.ZReadingsFolderName, StringComparison.OrdinalIgnoreCase) ||
+               folderName.Equals(AppPaths.SentReceiptsFolderName, StringComparison.OrdinalIgnoreCase) ||
+               folderName.Equals("Temp", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsInsideExcludedSubfolder(string watchFolder, string path)
     {
         string relative = string.IsNullOrWhiteSpace(watchFolder)
@@ -222,10 +296,7 @@ public sealed class ReceiptWatcherService : IDisposable
         // Only check subfolder segments (all segments except the filename itself)
         for (int i = 0; i < segments.Length - 1; i++)
         {
-            string seg = segments[i];
-            if (seg.Equals(EJournalReceiptService.ZReadingsFolderName, StringComparison.OrdinalIgnoreCase) ||
-                seg.Equals(AppPaths.SentReceiptsFolderName, StringComparison.OrdinalIgnoreCase) ||
-                seg.Equals("Temp", StringComparison.OrdinalIgnoreCase))
+            if (IsExcludedDirectoryName(segments[i]))
             {
                 return true;
             }

@@ -1,4 +1,4 @@
 <Solution>
-  <Project Path="SendReceipt/SendReceipt.csproj" />
   <Project Path="SendReceipt.Tests/SendReceipt.Tests.csproj" />
+  <Project Path="SendReceipt/SendReceipt.csproj" />
 </Solution>

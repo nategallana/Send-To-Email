@@ -33,7 +33,7 @@ public sealed class SqliteLedgerService
         {
             DataSource = dbPath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared
+            Pooling = true
         }.ToString();
     }
 
@@ -94,8 +94,21 @@ public sealed class SqliteLedgerService
 
     public async Task UpsertReceiptAsync(ReceiptImageItem item, CancellationToken ct = default)
     {
+        await UpsertReceiptsBatchAsync([item], ct);
+    }
+
+    public async Task UpsertReceiptsBatchAsync(IReadOnlyList<ReceiptImageItem> items, CancellationToken ct = default)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        string now = ToIso(DateTime.Now);
         await using var connection = await OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(ct);
         await using var cmd = connection.CreateCommand();
+        cmd.Transaction = (SqliteTransaction)tx;
         cmd.CommandText = """
             INSERT INTO ReceiptHistory (FilePath, FileName, OrderNo, CapturedAt, AutoPrompted, LastStatus, LastRecipientEmail, ArchivedPath, UpdatedAt)
             VALUES ($filePath, $fileName, $orderNo, $capturedAt, 0, $status, $recipient, $archived, $updatedAt)
@@ -105,15 +118,30 @@ public sealed class SqliteLedgerService
                 CapturedAt = excluded.CapturedAt,
                 UpdatedAt = excluded.UpdatedAt;
             """;
-        cmd.Parameters.AddWithValue("$filePath", item.FilePath);
-        cmd.Parameters.AddWithValue("$fileName", item.FileName);
-        cmd.Parameters.AddWithValue("$orderNo", item.OrderNo);
-        cmd.Parameters.AddWithValue("$capturedAt", ToIso(item.CapturedAt));
-        cmd.Parameters.AddWithValue("$status", item.Status);
-        cmd.Parameters.AddWithValue("$recipient", item.LastRecipientEmail);
-        cmd.Parameters.AddWithValue("$archived", item.ArchivedPath);
-        cmd.Parameters.AddWithValue("$updatedAt", ToIso(DateTime.Now));
-        await cmd.ExecuteNonQueryAsync(ct);
+
+        var pFilePath = cmd.Parameters.Add("$filePath", SqliteType.Text);
+        var pFileName = cmd.Parameters.Add("$fileName", SqliteType.Text);
+        var pOrderNo = cmd.Parameters.Add("$orderNo", SqliteType.Text);
+        var pCapturedAt = cmd.Parameters.Add("$capturedAt", SqliteType.Text);
+        var pStatus = cmd.Parameters.Add("$status", SqliteType.Text);
+        var pRecipient = cmd.Parameters.Add("$recipient", SqliteType.Text);
+        var pArchived = cmd.Parameters.Add("$archived", SqliteType.Text);
+        var pUpdatedAt = cmd.Parameters.Add("$updatedAt", SqliteType.Text);
+        pUpdatedAt.Value = now;
+
+        foreach (ReceiptImageItem item in items)
+        {
+            pFilePath.Value = item.FilePath;
+            pFileName.Value = item.FileName;
+            pOrderNo.Value = item.OrderNo;
+            pCapturedAt.Value = ToIso(item.CapturedAt);
+            pStatus.Value = item.Status;
+            pRecipient.Value = item.LastRecipientEmail;
+            pArchived.Value = item.ArchivedPath;
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+
+        await tx.CommitAsync(ct);
     }
 
     public async Task<bool> TryClaimAutoPromptAsync(string filePath, string orderNo, CancellationToken ct = default)

@@ -197,6 +197,9 @@
                                      SelectedItem="{Binding SelectedReceipt}"
                                      BorderBrush="#E4E4E7"
                                      BorderThickness="1"
+                                     VirtualizingPanel.IsVirtualizing="True"
+                                     VirtualizingPanel.VirtualizationMode="Recycling"
+                                     VirtualizingPanel.ScrollUnit="Pixel"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
@@ -403,6 +406,10 @@
                                   CanUserAddRows="False"
                                   HeadersVisibility="Column"
                                   GridLinesVisibility="Horizontal"
+                                  EnableRowVirtualization="True"
+                                  EnableColumnVirtualization="True"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling"
                                   Background="#FFFFFF"
                                   BorderBrush="#E4E4E7"
                                   BorderThickness="1"

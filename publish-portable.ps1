@@ -27,6 +27,7 @@ foreach ($rid in $runtimes) {
         -r $rid `
         --self-contained true `
         -p:PublishSingleFile=true `
+        -p:PublishReadyToRun=true `
         -p:IncludeNativeLibrariesForSelfExtract=true `
         -p:EnableCompressionInSingleFile=true `
         -p:DebugType=embedded `

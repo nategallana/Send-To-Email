@@ -55,7 +55,12 @@ public partial class App : Application
 
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Information()
-            .WriteTo.File(logFilePath, rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14)
+            .WriteTo.File(
+                logFilePath,
+                rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: 14,
+                buffered: true,
+                flushToDiskInterval: TimeSpan.FromSeconds(2))
             .CreateLogger();
 
         Log.Information("wBox Send-To-Email starting from {ExePath}", AppPaths.GetExecutablePath());
@@ -112,7 +117,9 @@ public partial class App : Application
                 });
             });
 
-            await _viewModel.InitializeAsync();
+            // Load lightweight local settings and show the window (or hide to tray) immediately
+            // before running asynchronous SQLite and watch-folder I/O.
+            _viewModel.LoadStartupSettings();
 
             if (startInBackground)
             {
@@ -123,6 +130,8 @@ public partial class App : Application
             {
                 _mainWindow.OpenFromTray();
             }
+
+            await _viewModel.InitializeAsync();
         }
         catch (Exception ex)
         {

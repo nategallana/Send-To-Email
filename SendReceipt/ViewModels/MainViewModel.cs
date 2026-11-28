@@ -44,6 +44,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string _historyFilter = "All";
     private EmailDispatchRecord? _selectedDispatchRecord;
+    private bool _startupSettingsLoaded;
+    private int _previewLoadVersion;
 
     // Settings editor fields
     private string _settingsWatchFolder = string.Empty;
@@ -454,8 +456,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public AppSettings CurrentSettings => _settings;
 
-    public async Task InitializeAsync()
+    public void LoadStartupSettings()
     {
+        if (_startupSettingsLoaded)
+        {
+            return;
+        }
+
+        _startupSettingsLoaded = true;
         _settings = _settingsService.Load();
         if (_autoStartup.IsAutoStartEnabled())
         {
@@ -463,23 +471,32 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         LoadSettingsIntoEditor(_settings);
-        await _ledger.InitializeAsync();
-
         ResolvedSentReceiptsFolder = _archive.ResolveAndEnsureBaseFolder(_settings.SentReceiptsFolderPath);
         ApplyGlobalHotkey();
-
-        await ScanAndSyncWatchFolderAsync();
-        await RefreshHistoryAndCountsAsync();
-        await RefreshEmailSuggestionsAsync(string.Empty);
-
         _watcher.StartWatching(_settings.WatchFolderPath, ResolvedSentReceiptsFolder);
+
+        StatusMessage = string.IsNullOrWhiteSpace(_settings.WatchFolderPath)
+            ? "Watch folder is not configured yet. Open '3. Settings' to select a receipt folder."
+            : "Loading receipts...";
+    }
+
+    public async Task InitializeAsync()
+    {
+        LoadStartupSettings();
+
+        await _ledger.InitializeAsync();
+
+        await Task.WhenAll(
+            ScanAndSyncWatchFolderAsync(),
+            RefreshHistoryAndCountsAsync(),
+            RefreshEmailSuggestionsAsync(string.Empty));
+
         _retryWorker.Start();
 
-        SelectedReceipt = FilteredReceipts.FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(_settings.WatchFolderPath))
-        {
-            StatusMessage = "Watch folder is not configured yet. Open '3. Settings' to select a receipt folder.";
-        }
+        SelectedReceipt ??= FilteredReceipts.FirstOrDefault();
+        StatusMessage = string.IsNullOrWhiteSpace(_settings.WatchFolderPath)
+            ? "Watch folder is not configured yet. Open '3. Settings' to select a receipt folder."
+            : "Ready";
     }
 
     public async Task ActivateLatestForOperatorAsync()
@@ -759,13 +776,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task ScanAndSyncWatchFolderAsync()
     {
-        IReadOnlyList<ReceiptImageItem> diskItems = _watcher.ScanExisting(
-            _settings.WatchFolderPath,
-            ResolvedSentReceiptsFolder);
+        string watchFolder = _settings.WatchFolderPath;
+        string archiveFolder = ResolvedSentReceiptsFolder;
 
-        foreach (ReceiptImageItem diskItem in diskItems)
+        IReadOnlyList<ReceiptImageItem> diskItems = await Task.Run(() =>
+            _watcher.ScanExisting(watchFolder, archiveFolder));
+
+        if (diskItems.Count > 0)
         {
-            await _ledger.UpsertReceiptAsync(diskItem);
+            await _ledger.UpsertReceiptsBatchAsync(diskItems);
         }
 
         var activePaths = new HashSet<string>(
@@ -774,7 +793,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         IReadOnlyList<ReceiptImageItem> merged = await _ledger.GetRecentReceiptsAsync(250);
         var activeReceipts = merged
-            .Where(item => activePaths.Contains(item.FilePath) && File.Exists(item.FilePath))
+            .Where(item => activePaths.Contains(item.FilePath))
             .OrderByDescending(item => item.CapturedAt)
             .ThenByDescending(item => item.OrderNo, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -873,35 +892,61 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void LoadPreviewImage(string? filePath)
     {
-        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        int version = Interlocked.Increment(ref _previewLoadVersion);
+        if (string.IsNullOrWhiteSpace(filePath))
         {
             PreviewImageSource = null;
             return;
         }
 
-        try
+        _ = Task.Run(() =>
         {
-            byte[] bytes;
-            using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            if (!File.Exists(filePath))
             {
-                bytes = new byte[fs.Length];
-                fs.ReadExactly(bytes);
+                if (Volatile.Read(ref _previewLoadVersion) == version)
+                {
+                    RunOnUi(() => PreviewImageSource = null);
+                }
+                return;
             }
 
-            using var ms = new MemoryStream(bytes);
-            var bi = new BitmapImage();
-            bi.BeginInit();
-            bi.StreamSource = ms;
-            bi.CacheOption = BitmapCacheOption.OnLoad;
-            bi.EndInit();
-            bi.Freeze();
-            PreviewImageSource = bi;
-        }
-        catch (Exception ex)
-        {
-            Log.Warning(ex, "Failed loading receipt JPEG preview for {Path}", filePath);
-            PreviewImageSource = null;
-        }
+            try
+            {
+                byte[] bytes;
+                using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    bytes = new byte[fs.Length];
+                    fs.ReadExactly(bytes);
+                }
+
+                using var ms = new MemoryStream(bytes);
+                var bi = new BitmapImage();
+                bi.BeginInit();
+                bi.StreamSource = ms;
+                bi.CacheOption = BitmapCacheOption.OnLoad;
+                bi.EndInit();
+                bi.Freeze();
+
+                if (Volatile.Read(ref _previewLoadVersion) == version)
+                {
+                    RunOnUi(() =>
+                    {
+                        if (Volatile.Read(ref _previewLoadVersion) == version)
+                        {
+                            PreviewImageSource = bi;
+                        }
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Failed loading receipt JPEG preview for {Path}", filePath);
+                if (Volatile.Read(ref _previewLoadVersion) == version)
+                {
+                    RunOnUi(() => PreviewImageSource = null);
+                }
+            }
+        });
     }
 
     private void LoadSettingsIntoEditor(AppSettings s)
