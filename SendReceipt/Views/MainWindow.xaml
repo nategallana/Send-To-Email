@@ -258,7 +258,7 @@
                                     <Button Content="−" Style="{StaticResource SecondaryButton}" Padding="9,3" FontSize="13"
                                             ToolTip="Zoom Out (Ctrl + Wheel Down)" Command="{Binding ZoomOutCommand}"/>
                                     <Button Content="{Binding PreviewZoomLabel}" Style="{StaticResource SecondaryButton}" Padding="10,3" Margin="4,0"
-                                            ToolTip="Reset Zoom to 100%" Command="{Binding ZoomResetCommand}"/>
+                                            ToolTip="Reset Zoom to 100% (Pinch to zoom on touchscreen)" Command="{Binding ZoomResetCommand}"/>
                                     <Button Content="+" Style="{StaticResource SecondaryButton}" Padding="9,3" FontSize="13"
                                             ToolTip="Zoom In (Ctrl + Wheel Up)" Command="{Binding ZoomInCommand}"/>
                                 </StackPanel>
@@ -276,10 +276,19 @@
                             <Border Grid.Row="1" Background="#F4F4F5" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="6" Padding="8">
                                 <Grid>
                                     <ScrollViewer x:Name="PreviewScrollViewer"
+                                                  Background="Transparent"
+                                                  PanningMode="None"
+                                                  IsManipulationEnabled="True"
                                                   VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Auto"
-                                                  PreviewMouseWheel="PreviewScrollViewer_PreviewMouseWheel">
-                                        <Image Source="{Binding PreviewImageSource}"
+                                                  PreviewMouseWheel="PreviewScrollViewer_PreviewMouseWheel"
+                                                  ManipulationStarting="PreviewScrollViewer_ManipulationStarting"
+                                                  ManipulationDelta="PreviewScrollViewer_ManipulationDelta"
+                                                  ManipulationInertiaStarting="PreviewScrollViewer_ManipulationInertiaStarting"
+                                                  ManipulationCompleted="PreviewScrollViewer_ManipulationCompleted"
+                                                  ManipulationBoundaryFeedback="PreviewScrollViewer_ManipulationBoundaryFeedback">
+                                        <Image x:Name="ReceiptPreviewImage"
+                                               Source="{Binding PreviewImageSource}"
                                                Stretch="Uniform"
                                                Width="{Binding PreviewDisplayWidth}"
                                                HorizontalAlignment="Center"

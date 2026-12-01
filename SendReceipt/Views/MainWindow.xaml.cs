@@ -2,8 +2,10 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using Hardcodet.Wpf.TaskbarNotification;
 using Microsoft.Win32;
 using SendReceipt.ViewModels;
@@ -14,6 +16,8 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
     private bool _isExplicitExit;
+    private double _activePinchZoomPercent = 100;
+    private bool _isManipulatingPreview;
 
     public MainWindow(MainViewModel viewModel)
     {
@@ -209,6 +213,107 @@ public partial class MainWindow : Window
             }
             e.Handled = true;
         }
+    }
+
+    private void PreviewScrollViewer_ManipulationStarting(object sender, ManipulationStartingEventArgs e)
+    {
+        if (!_viewModel.HasSelectedReceipt || IsInsideScrollBar(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        e.ManipulationContainer = PreviewScrollViewer;
+        e.Mode = ManipulationModes.Scale | ManipulationModes.Translate;
+        _activePinchZoomPercent = _viewModel.PreviewZoomPercent;
+        _isManipulatingPreview = true;
+        e.Handled = true;
+    }
+
+    private void PreviewScrollViewer_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
+    {
+        if (!_isManipulatingPreview || !_viewModel.HasSelectedReceipt)
+        {
+            return;
+        }
+
+        Vector scaleVec = e.DeltaManipulation.Scale;
+        double scaleFactor = (scaleVec.X + scaleVec.Y) * 0.5;
+        Vector translation = e.DeltaManipulation.Translation;
+
+        double targetH = PreviewScrollViewer.HorizontalOffset - translation.X;
+        double targetV = PreviewScrollViewer.VerticalOffset - translation.Y;
+
+        bool hasScale = scaleFactor > 0 && Math.Abs(scaleFactor - 1.0) > 0.001;
+        if (hasScale)
+        {
+            double oldWidth = ReceiptPreviewImage.ActualWidth;
+            Point imgTopLeft = ReceiptPreviewImage.TranslatePoint(new Point(0, 0), PreviewScrollViewer);
+
+            _activePinchZoomPercent = MainViewModel.CalculatePinchZoomPercent(_activePinchZoomPercent, scaleFactor);
+            int newZoomPercent = (int)Math.Round(_activePinchZoomPercent);
+
+            if (newZoomPercent != _viewModel.PreviewZoomPercent)
+            {
+                _viewModel.PreviewZoomPercent = newZoomPercent;
+                PreviewScrollViewer.UpdateLayout();
+
+                double newWidth = ReceiptPreviewImage.ActualWidth;
+                if (oldWidth > 0 && newWidth > 0)
+                {
+                    double ratio = newWidth / oldWidth;
+                    Point origin = e.ManipulationOrigin;
+                    double relX = origin.X - imgTopLeft.X;
+                    double relY = origin.Y - imgTopLeft.Y;
+
+                    targetH = (relX * ratio) - origin.X - translation.X;
+                    targetV = (relY * ratio) - origin.Y - translation.Y;
+                }
+            }
+        }
+
+        PreviewScrollViewer.ScrollToHorizontalOffset(Math.Clamp(targetH, 0, PreviewScrollViewer.ScrollableWidth));
+        PreviewScrollViewer.ScrollToVerticalOffset(Math.Clamp(targetV, 0, PreviewScrollViewer.ScrollableHeight));
+        e.Handled = true;
+    }
+
+    private void PreviewScrollViewer_ManipulationInertiaStarting(object sender, ManipulationInertiaStartingEventArgs e)
+    {
+        if (!_isManipulatingPreview)
+        {
+            return;
+        }
+
+        e.TranslationBehavior.DesiredDeceleration = 10.0 * 96.0 / (1000.0 * 1000.0);
+        e.Handled = true;
+    }
+
+    private void PreviewScrollViewer_ManipulationCompleted(object sender, ManipulationCompletedEventArgs e)
+    {
+        _isManipulatingPreview = false;
+    }
+
+    private void PreviewScrollViewer_ManipulationBoundaryFeedback(object sender, ManipulationBoundaryFeedbackEventArgs e)
+    {
+        // Prevent the entire WPF window from bouncing when touch-panning past receipt edges on POS screens.
+        e.Handled = true;
+    }
+
+    private static bool IsInsideScrollBar(DependencyObject? source)
+    {
+        DependencyObject? current = source;
+        while (current is not null)
+        {
+            if (current is ScrollBar)
+            {
+                return true;
+            }
+
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
     }
 
     private void BrowseWatchFolder_Click(object sender, RoutedEventArgs e)

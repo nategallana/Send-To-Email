@@ -3,6 +3,7 @@ using System.Net.Mime;
 using Microsoft.Data.Sqlite;
 using SendReceipt.Models;
 using SendReceipt.Services;
+using SendReceipt.ViewModels;
 using Xunit;
 
 namespace SendReceipt.Tests;
@@ -262,6 +263,17 @@ public sealed class SendReceiptTests : IDisposable
         Assert.True(File.Exists(items[0].FilePath));
         Assert.True(File.Exists(items[1].FilePath));
         Assert.True(new FileInfo(items[0].FilePath).Length > 1000);
+    }
+
+    [Fact]
+    public void MainViewModel_CalculatePinchZoomPercent_ScalesAndClampsWithinBounds()
+    {
+        Assert.Equal(125.0, MainViewModel.CalculatePinchZoomPercent(100.0, 1.25), precision: 3);
+        Assert.Equal(80.0, MainViewModel.CalculatePinchZoomPercent(100.0, 0.8), precision: 3);
+        Assert.Equal(MainViewModel.MaxPreviewZoomPercent, MainViewModel.CalculatePinchZoomPercent(250.0, 2.0));
+        Assert.Equal(MainViewModel.MinPreviewZoomPercent, MainViewModel.CalculatePinchZoomPercent(60.0, 0.2));
+        Assert.Equal(100.0, MainViewModel.CalculatePinchZoomPercent(100.0, double.NaN));
+        Assert.Equal(100.0, MainViewModel.CalculatePinchZoomPercent(100.0, 0.0));
     }
 
     public void Dispose()

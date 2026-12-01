@@ -15,6 +15,9 @@ namespace SendReceipt.ViewModels;
 /// </summary>
 public sealed class MainViewModel : ObservableObject, IDisposable
 {
+    public const int MinPreviewZoomPercent = 40;
+    public const int MaxPreviewZoomPercent = 300;
+
     private readonly SettingsService _settingsService;
     private readonly SqliteLedgerService _ledger;
     private readonly ReceiptWatcherService _watcher;
@@ -102,8 +105,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshCommand = new AsyncRelayCommand(RefreshAllAsync);
         HideToTrayCommand = new RelayCommand(() => RequestHideToTray?.Invoke(this, EventArgs.Empty));
         OpenSentReceiptsFolderCommand = new RelayCommand(OpenSentReceiptsFolder);
-        ZoomInCommand = new RelayCommand(() => PreviewZoomPercent = Math.Min(260, PreviewZoomPercent + 20));
-        ZoomOutCommand = new RelayCommand(() => PreviewZoomPercent = Math.Max(40, PreviewZoomPercent - 20));
+        ZoomInCommand = new RelayCommand(() => PreviewZoomPercent = Math.Min(MaxPreviewZoomPercent, PreviewZoomPercent + 20));
+        ZoomOutCommand = new RelayCommand(() => PreviewZoomPercent = Math.Max(MinPreviewZoomPercent, PreviewZoomPercent - 20));
         ZoomResetCommand = new RelayCommand(() => PreviewZoomPercent = 100);
         SelectEmailSuggestionCommand = new RelayCommand(param =>
         {
@@ -180,13 +183,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _previewZoomPercent;
         set
         {
-            int clamped = Math.Clamp(value, 40, 260);
+            int clamped = Math.Clamp(value, MinPreviewZoomPercent, MaxPreviewZoomPercent);
             if (SetProperty(ref _previewZoomPercent, clamped))
             {
                 OnPropertyChanged(nameof(PreviewDisplayWidth));
                 OnPropertyChanged(nameof(PreviewZoomLabel));
             }
         }
+    }
+
+    public static double CalculatePinchZoomPercent(double currentZoomPercent, double scaleFactor)
+    {
+        if (double.IsNaN(scaleFactor) || double.IsInfinity(scaleFactor) || scaleFactor <= 0)
+        {
+            return Math.Clamp(currentZoomPercent, MinPreviewZoomPercent, MaxPreviewZoomPercent);
+        }
+
+        return Math.Clamp(currentZoomPercent * scaleFactor, MinPreviewZoomPercent, MaxPreviewZoomPercent);
     }
 
     public double PreviewDisplayWidth => Math.Round(300.0 * _previewZoomPercent / 100.0);
